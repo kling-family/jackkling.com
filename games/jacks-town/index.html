@@ -42,7 +42,7 @@
   #beep:active { transform: translateY(4px); box-shadow: 0 1px 0 #8e1715; }
   #garage { position: fixed; inset: 0; background: rgba(20, 50, 30, .55); display: none; align-items: center; justify-content: center; padding: 16px; }
   #garage.open { display: flex; }
-  #garage .panel { background: #fffaf0; border: 6px solid #1f7a3a; border-radius: 28px; padding: 18px; max-width: 640px; width: 100%; box-shadow: 0 10px 0 #145a2a; }
+  #garage .panel { max-height: calc(100vh - 32px); overflow-y: auto; background: #fffaf0; border: 6px solid #1f7a3a; border-radius: 28px; padding: 18px; max-width: 640px; width: 100%; box-shadow: 0 10px 0 #145a2a; }
   #garage h2 { margin: 0 0 12px; text-align: center; color: #1f7a3a; font-size: 32px; }
   #garage .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
   #garage .ride { background: #fff; border: 4px solid #dfe6ee; border-radius: 20px; padding: 8px; cursor: pointer; display: flex; flex-direction: column; align-items: center; font-family: Fredoka, sans-serif; font-size: 18px; font-weight: 700; color: #34495e; }
@@ -215,6 +215,8 @@
     fire:    { name: 'Fire Truck', speed: 235, gas: true },
     bus:     { name: 'School Bus', speed: 200, gas: true },
     police:  { name: 'Police Car', speed: 275, gas: true },
+    racer:   { name: 'Blue Race Car',  speed: 330, gas: true },
+    racer2:  { name: 'Green Race Car', speed: 330, gas: true },
   };
   const home = G[named.H];
   const v = { x: home.x, y: home.y, cur: named.H, angle: 0, target: 0, type: 'car', path: [], pending: null, fuel: 1, topper: null, moving: false };
@@ -304,7 +306,7 @@
   document.addEventListener('visibilitychange', () => { if (!AC) return; if (document.hidden) AC.suspend(); else AC.resume(); });
 
   // ---------- Tiny engine (putters while driving) ----------
-  const ENGINE = { car: 150, tractor: 96, fire: 122, bus: 110, police: 166 };
+  const ENGINE = { car: 150, tractor: 96, fire: 122, bus: 110, police: 166, racer: 185, racer2: 185 };
   let eng = null;
   function engineTick() {
     if (!AC || AC.state !== 'running') return;
@@ -320,7 +322,7 @@
     const rev = lap ? 1.8 : empty ? .85 : 1.3;
     eng.out.gain.setTargetAtTime(on ? .07 : 0, t, on ? .05 : .12);
     eng.o.frequency.setTargetAtTime((base || 100) * (on ? rev : .8), t, on ? .35 : .15);
-    eng.lfo.frequency.setTargetAtTime(v.type === 'tractor' ? 6 : empty ? 4 : lap ? 16 : 10, t, .2);
+    eng.lfo.frequency.setTargetAtTime(v.type === 'tractor' ? 6 : empty ? 4 : (lap || isRacer()) ? 16 : 10, t, .2);
     const duck = !!state.event || state.celebrate > 0;
     if (musicBus && duck !== ducked) { ducked = duck; if (musicOn) musicBus.gain.setTargetAtTime(duck ? .3 : 1, t, .15); }
   }
@@ -332,6 +334,8 @@
     fire() { for (let i = 0; i < 3; i++) { tone(960, i * .7, .35, 'triangle', .16); tone(720, i * .7 + .35, .35, 'triangle', .16); } },
     bus() { tone(330, 0, .5, 'square', .08); tone(392, 0, .5, 'square', .07); },
     police() { for (let i = 0; i < 3; i++) tone(600, i * .6, .6, 'sawtooth', .06, 1300); },
+    racer() { tone(110, 0, .45, 'sawtooth', .08, 330); tone(300, .45, .5, 'sawtooth', .07, 620); },
+    racer2() { SOUNDS.racer(); },
     icecream() { [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, i * .15, .2, 'triangle', .16)); },
     pool() { tone(1400, 0, .7, 'sine', .12, 250); noise(.65, .6, .35, 700); },
     gas() { for (let i = 0; i < 6; i++) tone(420, i * .22, .18, 'sine', .2, 140); },
@@ -396,7 +400,7 @@
   const strokePts = (c, pts, close) => { c.beginPath(); c.moveTo(pts[0].x, pts[0].y); for (let i = 1; i < pts.length; i++) c.lineTo(pts[i].x, pts[i].y); if (close) c.closePath(); c.stroke(); };
 
   // Vehicles: top-down toys facing right (angle 0)
-  function drawVehicle(c, type, x, y, ang, s, time) {
+  function drawVehicle(c, type, x, y, ang, s, time, paint) {
     c.save(); c.translate(x, y); c.rotate(ang);
     const blink = Math.floor(time * 6) % 2 === 0;
     const shadow = (L, Wd) => { c.fillStyle = 'rgba(0,0,0,.2)'; rr(c, -L / 2 + s * .05, -Wd / 2 + s * .07, L, Wd, Wd * .3); c.fill(); };
@@ -415,6 +419,29 @@
       return { L, Wd };
     };
     if (type === 'car') carBody('#e8322f', '#a51d1b', '#ff5a50');
+    else if (type === 'traffic') carBody(paint[0], paint[1], paint[2]);
+    else if (type === 'racer' || type === 'racer2') {
+      const blue = type === 'racer', body = blue ? '#1f6fe0' : '#1fae4a', dark = blue ? '#0f3f8a' : '#0f6a2a', stripe = blue ? '#ffffff' : '#ffd400';
+      const L = s * 1.15, Wd = s * .5;
+      shadow(L, Wd);
+      wheel(-L * .3, -Wd * .55, L * .2, Wd * .34); wheel(-L * .3, Wd * .55, L * .2, Wd * .34);
+      wheel(L * .28, -Wd * .5, L * .15, Wd * .26); wheel(L * .28, Wd * .5, L * .15, Wd * .26);
+      // back wing and front wing
+      c.fillStyle = dark; rr(c, -L * .52, -Wd * .62, L * .1, Wd * 1.24, 3); c.fill();
+      rr(c, L * .42, -Wd * .56, L * .07, Wd * 1.12, 3); c.fill();
+      // pointy body
+      c.fillStyle = body; c.beginPath(); c.moveTo(-L * .44, -Wd * .36); c.lineTo(L * .08, -Wd * .34); c.quadraticCurveTo(L * .4, -Wd * .2, L * .5, 0);
+      c.quadraticCurveTo(L * .4, Wd * .2, L * .08, Wd * .34); c.lineTo(-L * .44, Wd * .36); c.closePath(); c.fill();
+      c.strokeStyle = dark; c.lineWidth = s * .03; c.stroke();
+      c.fillStyle = stripe; c.fillRect(-L * .44, -Wd * .07, L * .9, Wd * .14);
+      // driver in a helmet
+      c.fillStyle = '#1d2733'; c.beginPath(); c.ellipse(-L * .12, 0, L * .13, Wd * .22, 0, 0, 7); c.fill();
+      c.fillStyle = '#ffcc00'; c.beginPath(); c.arc(-L * .14, 0, Wd * .15, 0, 7); c.fill();
+      c.fillStyle = '#1d2733'; rr(c, -L * .1, -Wd * .1, L * .05, Wd * .2, 2); c.fill();
+      // race number
+      c.fillStyle = '#fff'; c.beginPath(); c.arc(L * .2, 0, Wd * .2, 0, 7); c.fill(); c.strokeStyle = dark; c.lineWidth = s * .015; c.stroke();
+      c.fillStyle = dark; c.font = `700 ${Wd * .3}px Fredoka, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(blue ? '7' : '3', L * .2, Wd * .02);
+    }
     else if (type === 'police') {
       const { L, Wd } = carBody('#ffffff', '#1d2733', '#ffffff', '#1d2733');
       c.fillStyle = blink ? '#ff3b30' : '#7a1a16'; rr(c, -L * .14, -Wd * .36, L * .08, Wd * .36, 2); c.fill();
@@ -510,7 +537,7 @@
     [[60, 55], [250, 55], [670, 55], [880, 55], [1110, 55], [1350, 60], [60, 770], [330, 770], [540, 770], [800, 770], [1060, 770], [1350, 765],
      [45, 190], [45, 330], [55, 520], [40, 640], [1350, 190], [1345, 340], [1350, 500], [1340, 640],
      [400, 205], [455, 175], [540, 385], [715, 565], [800, 400], [1180, 455], [1030, 470]].forEach(([x, y]) => tree(c, x, y, 14));
-    stopSign(c, 150, 365); stopSign(c, 1250, 380); diamondSign(c, 515, 740); diamondSign(c, 1250, 145); diamondSign(c, 70, 410); stopSign(c, 560, 525);
+    diamondSign(c, 515, 740); diamondSign(c, 1250, 145); diamondSign(c, 70, 410); stopSign(c, 560, 525);
 
       sign(c, '🏰 CASTLE TOWN ⬆', 420, 44, 13);
     } else {
@@ -520,7 +547,7 @@
       [[60, 55], [260, 55], [455, 55], [560, 55], [760, 55], [960, 55], [1130, 55], [1350, 60], [60, 770], [120, 770], [760, 770], [980, 770], [1240, 770], [1350, 765],
        [45, 200], [45, 330], [55, 540], [40, 640], [1350, 200], [1345, 330], [1350, 520], [1340, 640],
        [480, 330], [470, 200], [900, 215], [600, 660], [1040, 470], [960, 640], [860, 440]].forEach(([x, y]) => tree(c, x, y, 14));
-      stopSign(c, 560, 665); diamondSign(c, 70, 410); diamondSign(c, 1250, 150); stopSign(c, 1250, 665);
+      diamondSign(c, 70, 410); diamondSign(c, 1250, 150); stopSign(c, 1250, 665);
       sign(c, "⬇ JACK'S TOWN", 400, 765, 13);
     }
     PLACES.forEach(p => p.town === t && DRAW[p.id] && DRAW[p.id](c));
@@ -915,7 +942,13 @@
     if (e.key === 'Enter' && !busy() && !v.path.length) { const p = PLACES.find(q => q.node === v.cur); if (p) arrive(p); }
   });
   window.addEventListener('keyup', e => { if (KEYS[e.key] && keyDir === KEYS[e.key]) keyDir = null; });
-  function honk() { ac(); state.started = true; (SOUNDS[v.type] || SOUNDS.car)(); state.honk = 0.6; }
+  function honk() {
+    ac(); state.started = true; (SOUNDS[v.type] || SOUNDS.car)(); state.honk = 0.6;
+    // nearby cars beep back
+    const near = traffic.filter(k => Math.hypot(k.dx - v.x, k.dy - v.y) < 220);
+    near.forEach(k => { k.say = 1.2; });
+    if (near.length) { tone(700, .45, .1, 'square', .05); tone(700, .6, .14, 'square', .05); }
+  }
   document.getElementById('beep').addEventListener('click', honk);
 
   // ---------- HUD ----------
@@ -970,6 +1003,78 @@
     state.garageOpen = false; garageEl.classList.remove('open'); updateHud();
   });
 
+
+  // ---------- Traffic: other cars and traffic lights ----------
+  const isRacer = () => v.type === 'racer' || v.type === 'racer2';
+  // [road point, where the pole stands]
+  const LIGHTS = [['X', 712, 556], ['ML', 150, 398], ['MR', 1250, 410], ['T2', 540, 74], ['aS', 560, 695 + OY], ['aMR', 1322, 442 + OY]]
+    .map(([id, bx, by], i) => ({ x: G[named[id]].x, y: G[named[id]].y, bx, by, off: i * 2.7 }));
+  const lightColor = L => { const p = (time + L.off) % 8; return p < 4 ? 'green' : p < 5 ? 'yellow' : 'red'; };
+  function trafficLight(c, bx, by, col) {
+    const ly = by - 44;
+    c.strokeStyle = '#666'; c.lineWidth = 3; c.beginPath(); c.moveTo(bx, ly + 18); c.lineTo(bx, by); c.stroke();
+    rect(c, '#222', bx - 7, ly - 18, 14, 36, 4);
+    [['#ff3b30', 'red'], ['#ffcc00', 'yellow'], ['#3ddc5a', 'green']].forEach(([fill, name], i) => { c.fillStyle = col === name ? fill : '#444'; c.beginPath(); c.arc(bx, ly - 11 + i * 11, 4, 0, 7); c.fill(); });
+  }
+  // the roads the other cars use: inside each town, no dead ends
+  const CAR_OK = [0, 1].map(t => {
+    const ok = new Set(G.map((n, i) => i).filter(i => { const ly = G[i].y - TOWN_Y[t]; return ly >= 90 && ly <= 720; }));
+    for (let changed = true; changed;) { changed = false; ok.forEach(i => { if (G[i].adj.filter(n => ok.has(n)).length < 2) { ok.delete(i); changed = true; } }); }
+    return ok;
+  });
+  const PAINTS = [['#3a7bd5', '#1f4f9a', '#5a95e8'], ['#8e5bd6', '#5e3a96', '#a77ce6'], ['#ff8a1f', '#b85d0a', '#ffa64d'], ['#1fb5a8', '#127a71', '#4fd0c4'], ['#ff6fae', '#c2427c', '#ff94c3'], ['#f4c430', '#a88200', '#ffd95e']];
+  const LANE = 10, traffic = [];
+  function pickNext(k) {
+    const opts = G[k.cur].adj.filter(n => CAR_OK[k.t].has(n) && n !== k.prev);
+    return opts.length ? opts[Math.floor(Math.random() * opts.length)] : k.prev;
+  }
+  function addTrafficCar(t, paint) {
+    const ok = [...CAR_OK[t]];
+    for (let tries = 0; tries < 40; tries++) {
+      const n = ok[Math.floor(Math.random() * ok.length)], g = G[n];
+      if (Math.hypot(g.x - v.x, g.y - v.y) < 150 || traffic.some(k => Math.hypot(k.x - g.x, k.y - g.y) < 120)) continue;
+      const k = { t, cur: n, prev: -1, x: g.x, y: g.y, ang: 0, paint, speed: 85 + Math.random() * 25, blockT: 0, ghostT: 0, say: 0 };
+      k.next = pickNext(k);
+      if (k.next >= 0) k.ang = Math.atan2(G[k.next].y - g.y, G[k.next].x - g.x);
+      k.dx = g.x - Math.sin(k.ang) * LANE; k.dy = g.y + Math.cos(k.ang) * LANE;
+      traffic.push(k); return;
+    }
+  }
+  function updateTraffic(dt) {
+    traffic.forEach(k => {
+      if (k.next < 0) return;
+      let n = G[k.next], hx = n.x - k.x, hy = n.y - k.y;
+      const hl = Math.hypot(hx, hy) || 1; hx /= hl; hy /= hl;
+      let step = k.speed * dt;
+      // wait at red and yellow lights
+      LIGHTS.forEach(L => {
+        if (lightColor(L) === 'green') return;
+        const lx = L.x - k.x, ly = L.y - k.y, ld = Math.hypot(lx, ly);
+        if (ld > 26 && ld < 90 && (lx * hx + ly * hy) / ld > .7) step = Math.min(step, Math.max(0, ld - 28));
+      });
+      // wait for a car in front (Jack's car too)
+      if (k.ghostT > 0) k.ghostT -= dt;
+      else {
+        const ahead = [[v.x, v.y]].concat(traffic.filter(o => o !== k).map(o => [o.dx, o.dy])).some(([ox, oy]) => {
+          const rx = ox - k.dx, ry = oy - k.dy, lon = rx * hx + ry * hy;
+          return lon > 0 && lon < 40 && Math.abs(rx * hy - ry * hx) < 14;
+        });
+        if (ahead) { step = 0; k.blockT += dt; if (k.blockT > 2.5) { k.ghostT = 1.5; k.blockT = 0; } } else k.blockT = 0;
+      }
+      while (step > 0 && k.next >= 0) {
+        n = G[k.next];
+        const ax = n.x - k.x, ay = n.y - k.y, d = Math.hypot(ax, ay);
+        if (d <= step) { k.x = n.x; k.y = n.y; step -= d; k.prev = k.cur; k.cur = k.next; k.next = pickNext(k); }
+        else { k.x += ax / d * step; k.y += ay / d * step; step = 0; }
+      }
+      if (k.next >= 0) { n = G[k.next]; if (Math.hypot(n.x - k.x, n.y - k.y) > .5) k.ang += wrap(Math.atan2(n.y - k.y, n.x - k.x) - k.ang) * Math.min(1, dt * 8); }
+      // drive on the right side of the road
+      const f = Math.min(1, dt * 10);
+      k.dx += (k.x - Math.sin(k.ang) * LANE - k.dx) * f; k.dy += (k.y + Math.cos(k.ang) * LANE - k.dy) * f;
+      if (k.say > 0) k.say -= dt;
+    });
+  }
+
   // ---------- Loop ----------
   const wrap = a => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
   function stepToward(tx, ty, sp) {
@@ -999,6 +1104,7 @@
       v.moving = true;
       if (!v.path.length && v.pending) { const p = v.pending; v.pending = null; arrive(p); }
     }
+    updateTraffic(dt);
     const ev = state.event;
     if (ev && ev.lap) {
       let b = info.speed * 1.5 * dt;
@@ -1046,11 +1152,8 @@
   }
 
   function drawLive(time) {
-    // traffic light at the big X
-    const phase = time % 7, lx = 712, ly = 512;
-    ctx.strokeStyle = '#666'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(lx, ly + 18); ctx.lineTo(lx, ly + 44); ctx.stroke();
-    rect(ctx, '#222', lx - 7, ly - 18, 14, 36, 4);
-    [['#ff3b30', phase >= 4], ['#ffcc00', phase >= 3 && phase < 4], ['#3ddc5a', phase < 3]].forEach(([col, on], i) => { ctx.fillStyle = on ? col : '#444'; ctx.beginPath(); ctx.arc(lx, ly - 11 + i * 11, 4, 0, 7); ctx.fill(); });
+    // traffic lights
+    LIGHTS.forEach(L => trafficLight(ctx, L.bx, L.by, lightColor(L)));
     // school flag
     ctx.fillStyle = '#e8322f'; ctx.beginPath(); ctx.moveTo(778, 197); ctx.lineTo(800 + Math.sin(time * 5) * 3, 203); ctx.lineTo(778, 210); ctx.fill();
     // fire station flashing
@@ -1067,6 +1170,9 @@
       ctx.fillStyle = '#e8a400'; ctx.font = '700 10px Fredoka, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('★', 0, 1);
       ctx.restore();
     });
+    // other cars driving around
+    traffic.forEach(k => drawVehicle(ctx, 'traffic', k.dx, k.dy, k.ang, 34, time, k.paint));
+    traffic.forEach(k => { if (k.say > 0) bubble('Beep!', k.dx, k.dy - 18); });
     // mission marker over the target place
     if (state.mission) {
       const [hx, hy, hw] = state.mission.hit;
@@ -1104,7 +1210,7 @@
     const bounce = v.moving ? Math.sin(time * 18) * .8 : 0, shake = state.honk > 0 ? Math.sin(time * 60) * 1.2 : 0;
     drawVehicle(ctx, v.type, v.x + shake, v.y + bounce, v.angle, 40, time);
     if (v.topper) emoji(ctx, v.topper, v.x, v.y - 20 + bounce, 20);
-    if (state.honk > 0) bubble(v.type === 'bike' ? 'Ring ring!' : v.type === 'tractor' ? 'Honk honk!' : (v.type === 'fire' || v.type === 'police') ? 'Wee-oo!' : 'Beep beep!', v.x, v.y - 26);
+    if (state.honk > 0) bubble(isRacer() ? 'Vroom vroom!' : v.type === 'bike' ? 'Ring ring!' : v.type === 'tractor' ? 'Honk honk!' : (v.type === 'fire' || v.type === 'police') ? 'Wee-oo!' : 'Beep beep!', v.x, v.y - 26);
 
     state.particles.forEach(p => {
       ctx.globalAlpha = Math.max(0, 1 - p.life / p.max);
@@ -1140,6 +1246,7 @@
   }
   updateHud(); resize(); saveBank();
   for (let i = 0; i < MAX_COINS_ON_MAP; i++) { addCoin(0); addCoin(1); }
+  [0, 1].forEach(t => { for (let i = 0; i < 4; i++) addTrafficCar(t, PAINTS[(i + t * 3) % PAINTS.length]); });
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(resize);
   requestAnimationFrame(frame);
 })();
